@@ -295,6 +295,34 @@ async function axiumMaSearch(hass, entityId, query) {
   return (res && res.result) || [];
 }
 
+// Search tuning. Music Assistant gives each provider an 8 s soft timeout: a slow
+// one (Spotify when it's rate-limited — it trips after only a few searches in a
+// row) contributes nothing to that answer, but its search keeps running in MA's
+// background and is CACHED, and identical concurrent searches share one provider
+// call. So an answer that took ~8 s is partial, and re-asking the same query is
+// cheap (no extra Spotify request) and fills in the rest once Spotify answers.
+const AXIUM_SEARCH_PARTIAL_MS = 7500; // an answer this slow hit MA's soft timeout
+const AXIUM_SEARCH_REFILL_MS = [1500, 2000, 3000, 4000]; // pauses between re-asks
+const AXIUM_SEARCH_MIN_AUTO = 3; // typing auto-searches from this many characters
+const AXIUM_SEARCH_CACHE_MS = 10 * 60 * 1000;
+// Per-page cache shared by every search element: `${player}|${query}` →
+// {hits, complete, at}. Going back to an earlier query is instant and costs MA
+// (and Spotify) nothing.
+const axiumSearchCache = new Map();
+function axiumSearchCacheGet(key) {
+  const hit = axiumSearchCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > AXIUM_SEARCH_CACHE_MS) {
+    axiumSearchCache.delete(key);
+    return null;
+  }
+  return hit;
+}
+function axiumSearchCacheSet(key, hits, complete) {
+  axiumSearchCache.set(key, { hits, complete, at: Date.now() });
+  if (axiumSearchCache.size > 60) axiumSearchCache.delete(axiumSearchCache.keys().next().value);
+}
+
 // Browse a Music Assistant player at an item (or its root); returns the raw
 // response ({children, …}) or {}.
 async function axiumMaBrowse(hass, entityId, contentId, contentType) {
@@ -1485,7 +1513,10 @@ class AxiumQuickPlayCardEditor extends AxiumHubCardEditor {
  *   .mode    — "play" (tap a row → play it now) or "pick" (tap → fire a `pick`
  *              CustomEvent with the item; nothing is played)
  *   .startBrowse — true → show the library root on open (for the picker)
- * Auto-searches ~1s after typing stops; Enter / the button search immediately.
+ * Auto-searches ~1s after typing stops (from 3 characters, never the query it
+ * just ran — every search costs a Spotify request per account); Enter / the
+ * button search immediately. Results are cached per page, and an answer that hit
+ * MA's 8 s provider timeout is quietly re-asked so late (Spotify) results fill in.
  */
 class AxiumMaSearch extends HTMLElement {
   constructor() {
@@ -1493,8 +1524,9 @@ class AxiumMaSearch extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._mode = "play";
     this._startBrowse = false;
-    this._state = { seq: 0 };
+    this._state = { seq: 0, searchSeq: 0 };
     this._debTimer = null;
+    this._refillTimer = null;
     this._built = false;
   }
   set hass(h) {
@@ -1520,6 +1552,7 @@ class AxiumMaSearch extends HTMLElement {
   }
   disconnectedCallback() {
     if (this._debTimer) clearTimeout(this._debTimer);
+    this._stopRefill();
     this._cancelPlay();
   }
 
@@ -1533,22 +1566,28 @@ class AxiumMaSearch extends HTMLElement {
       `<button type="button" class="ssbtn" title="Search"><ha-icon icon="mdi:magnify"></ha-icon></button>` +
       `</div>` +
       `<div class="sstabs" hidden></div>` +
+      `<div class="ssmore" hidden><span class="ssdot"></span>More results loading…</div>` +
       `<div class="ssresults"></div>`;
     const input = this.shadowRoot.querySelector(".ssin");
-    const run = () => {
+    const run = (auto) => {
       if (this._debTimer) {
         clearTimeout(this._debTimer);
         this._debTimer = null;
       }
       const q = input.value.trim();
-      if (q) this._search(q);
-      else if (this._startBrowse) this._drillRoot();
+      if (q) {
+        // Typing only searches once the query says something, and never repeats
+        // the query on screen (each search costs a Spotify request per account,
+        // and Spotify rate-limits after a handful).
+        if (auto && (q.length < AXIUM_SEARCH_MIN_AUTO || q === this._state.query)) return;
+        this._search(q);
+      } else if (this._startBrowse) this._drillRoot();
       else this._clear();
     };
     // Auto-search ~1s after typing stops.
     input.addEventListener("input", () => {
       if (this._debTimer) clearTimeout(this._debTimer);
-      this._debTimer = setTimeout(run, 1000);
+      this._debTimer = setTimeout(() => run(true), 1000);
     });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1564,12 +1603,15 @@ class AxiumMaSearch extends HTMLElement {
     return this.shadowRoot.querySelector(sel);
   }
   _clear() {
+    this._stopRefill();
+    this._state.query = null;
     const tabs = this._q(".sstabs");
     if (tabs) tabs.hidden = true;
     const res = this._q(".ssresults");
     if (res) res.innerHTML = "";
   }
   _spinner() {
+    this._state.view = "loading";
     const tabs = this._q(".sstabs");
     if (tabs) tabs.hidden = true;
     const res = this._q(".ssresults");
@@ -1578,8 +1620,20 @@ class AxiumMaSearch extends HTMLElement {
 
   async _search(query) {
     if (!this._hass || !this._player) return;
+    this._stopRefill();
+    this._state.query = query;
+    const searchSeq = ++this._state.searchSeq;
+    const key = `${this._player}|${query.toLowerCase()}`;
+    const cached = axiumSearchCacheGet(key);
+    if (cached) {
+      ++this._state.seq;
+      this._showHits(cached.hits);
+      if (!cached.complete) this._refill(key, query, searchSeq, 0);
+      return;
+    }
     this._spinner();
     const seq = ++this._state.seq;
+    const started = Date.now();
     let hits;
     try {
       hits = await axiumMaSearch(this._hass, this._player, query);
@@ -1590,7 +1644,59 @@ class AxiumMaSearch extends HTMLElement {
       }
       return;
     }
-    if (this._state.seq !== seq || !this.isConnected) return;
+    const partial = Date.now() - started >= AXIUM_SEARCH_PARTIAL_MS;
+    axiumSearchCacheSet(key, hits, !partial);
+    if (this._state.searchSeq !== searchSeq || !this.isConnected) return;
+    // A drill/browse started meanwhile keeps the screen; the results still back
+    // its Back button.
+    this._showHits(hits, this._state.seq === seq);
+    if (partial) this._refill(key, query, searchSeq, 0);
+  }
+
+  _stopRefill() {
+    if (this._refillTimer) clearTimeout(this._refillTimer);
+    this._refillTimer = null;
+    const more = this._q(".ssmore");
+    if (more) more.hidden = true;
+  }
+
+  /** Re-ask a partial (timed-out) search until MA answers in time, i.e. every
+   *  provider — Spotify included — is in. MA serves the re-ask from its cache
+   *  or the still-running shared provider call, so it adds no Spotify request
+   *  while that call is pending. Updates the list when more results arrive. */
+  _refill(key, query, searchSeq, attempt) {
+    const more = this._q(".ssmore");
+    if (attempt >= AXIUM_SEARCH_REFILL_MS.length) {
+      if (more) more.hidden = true;
+      return;
+    }
+    if (more) more.hidden = false;
+    this._refillTimer = setTimeout(async () => {
+      this._refillTimer = null;
+      if (this._state.searchSeq !== searchSeq || !this.isConnected) return;
+      const started = Date.now();
+      let hits;
+      try {
+        hits = await axiumMaSearch(this._hass, this._player, query);
+      } catch (e) {
+        hits = null;
+      }
+      if (this._state.searchSeq !== searchSeq || !this.isConnected) return;
+      const partial = !hits || Date.now() - started >= AXIUM_SEARCH_PARTIAL_MS;
+      if (hits && hits.length >= ((this._state.groups && this._state.groups.all) || []).length) {
+        axiumSearchCacheSet(key, hits, !partial);
+        if (hits.length > this._state.groups.all.length) {
+          this._showHits(hits, this._state.view === "results");
+        }
+      }
+      if (partial) this._refill(key, query, searchSeq, attempt + 1);
+      else if (more) more.hidden = true;
+    }, AXIUM_SEARCH_REFILL_MS[attempt]);
+  }
+
+  /** Group `hits` into tabs and (when `render`) show them, keeping the tab and
+   *  the scroll position. */
+  _showHits(hits, render = true) {
     // Group into tabs; an "All" tab (default) plus a tab per type.
     const groups = {};
     for (const it of hits) {
@@ -1608,7 +1714,11 @@ class AxiumMaSearch extends HTMLElement {
       prevTab && this._state.order.includes(prevTab)
         ? prevTab
         : this._state.order[0] || null;
+    if (!render) return;
+    const res = this._q(".ssresults");
+    const scroll = res && this._state.view === "results" ? res.scrollTop : 0;
     this._renderTabs();
+    if (res) res.scrollTop = scroll;
   }
 
   // Which tab an item belongs to. Radio stations come back as a generic
@@ -1667,6 +1777,7 @@ class AxiumMaSearch extends HTMLElement {
     }
     const items = (this._state.tab && this._state.groups[this._state.tab]) || [];
     this._renderItems(items, null, () => this._renderTabs());
+    this._state.view = "results";
   }
 
   // Browse the library root (picker's initial view).
@@ -1686,6 +1797,7 @@ class AxiumMaSearch extends HTMLElement {
     const tabs = this._q(".sstabs");
     if (tabs) tabs.hidden = true;
     this._renderItems(children, null, () => this._drillRoot());
+    this._state.view = "browse";
   }
 
   // Browse into an expandable item. `back` re-renders the PARENT level, so Back
@@ -1707,6 +1819,7 @@ class AxiumMaSearch extends HTMLElement {
     const tabs = this._q(".sstabs");
     if (tabs) tabs.hidden = true;
     this._renderItems(children, back, () => this._drill(item, back));
+    this._state.view = "browse";
   }
 
   // `back` = go up one level (null at the top). `rerenderSelf` re-renders THIS
@@ -1865,6 +1978,16 @@ AxiumMaSearch.styles = `
     border: 1px solid var(--divider-color); background: none; color: var(--secondary-text-color);
   }
   .sstab.on { border-color: var(--primary-color); color: var(--text-primary-color, #fff); background: var(--primary-color); }
+  .ssmore {
+    display: flex; align-items: center; gap: 6px; margin-top: 6px; flex: 0 0 auto;
+    font-size: 0.75rem; color: var(--secondary-text-color);
+  }
+  .ssmore[hidden] { display: none; }
+  .ssdot {
+    width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto;
+    border: 2px solid var(--divider-color); border-top-color: var(--primary-color);
+    animation: axium-spin 0.9s linear infinite;
+  }
   .ssresults { display: flex; flex-direction: column; margin-top: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .ssresults:empty { display: none; }
   .ssspin {

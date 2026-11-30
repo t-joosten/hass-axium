@@ -367,7 +367,18 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   plays nothing; `startBrowse=true` opens on the library root). One implementation → identical search UX
   everywhere. Set-once props `.hass`/`.player`/`.mode`/`.startBrowse` (no attributes); parents push fresh
   `.hass` on every update (it's read at query time). **Searches auto-run ~1s after typing stops**
-  (debounced) as well as on Enter / the button. Results group into an **All** tab (default, all hits) plus
+  (debounced) as well as on Enter / the button. **Search speed (v0.0.144):** slowness is MA↔Spotify, not the
+  card — MA 2.10.14 gives each provider an **8 s soft timeout** (`SEARCH_PROVIDER_SOFT_TIMEOUT`); a slow provider
+  keeps running in the background, its result is **cached**, and identical concurrent searches share ONE
+  provider task (`task_id` dedupe). Spotify (2 accounts on the box → 2 requests/search; the provider is now
+  "unofficial", **no client-id option**) rate-limits after ~3-4 rapid searches → answers at exactly ~8 s with
+  no Spotify results (measured 2026-11-30; unthrottled = 0.7-2.2 s). So the element: auto-search only from
+  `AXIUM_SEARCH_MIN_AUTO`=3 chars and never the query on screen; page-wide `axiumSearchCache` (10 min,
+  `${player}|${query}`); an answer ≥ `AXIUM_SEARCH_PARTIAL_MS` (7.5 s) is partial → `_refill` re-asks the same
+  query (pauses `AXIUM_SEARCH_REFILL_MS`, max 4) until one answers in time, updating the list (only re-rendered
+  while `_state.view === "results"`; a drill keeps its screen, groups still updated for Back) with a
+  `.ssmore` "More results loading…" note. `searchSeq` = query identity (refill/cancel), `seq` = render guard.
+  `music_assistant.search` `library_only` is instant but the box's library is ~empty — not useful. Results group into an **All** tab (default, all hits) plus
   a tab per type (`_tabOrder`/`_tabLabel`: Tracks/Albums/Playlists/Artists/Radio/…), common types first
   then the rest alphabetically, so **nothing a search returns is dropped**; empty search → no tabs. **A new
   search keeps the currently-selected tab** if the new results still have that category (else falls back to

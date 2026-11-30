@@ -796,6 +796,18 @@ search as the matrix stream panel and **plays a result straight away** on the
 selected stream — no need to add it as a favourite first. Like a tile, it turns
 your last-used rooms on if none are on.
 
+**Search speed.** Searches go through Music Assistant, which asks every provider
+and waits at most ~8 s for each. When Spotify is rate-limiting MA (it does that
+after a handful of searches in a row, and every search asks each Spotify account
+you've added), the first answer comes after those ~8 s without Spotify's
+results. The search then shows what it has with a small **"More results
+loading…"** note and quietly asks again, so Spotify's results fill in by
+themselves once they arrive — no need to search again. To keep the number of
+Spotify requests down, typing only searches from **3 characters** on, never
+repeats the query already on screen, and earlier results are kept for 10 minutes
+(going back to a previous query is instant). Enter or the search button always
+searches.
+
 A **Rooms** button under the stream pills shows which rooms are on that stream
 ("Woonkamer, Keuken" or "No rooms"); tap it to expand a chip per room of that amp
 and tap a chip to put the room on the stream or turn it off (turning a room off
