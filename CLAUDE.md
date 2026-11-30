@@ -904,6 +904,16 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   1. WS `hacs/repository/refresh` `{repository: 1285095493}` — forces a GitHub re-fetch.
   2. REST `update/install` on `update.axium_amplifier_update` — downloads files.
   3. REST `homeassistant/restart` — applies (running code changes need a restart).
+  **Since ~2026-11 the box has NO HACS** — HA's built-in **`marketplace`** integration owns the
+  repo (and `update.axium_amplifier_update`, platform `marketplace`); every `hacs/*` WS command
+  returns "Unknown command". Same repo id, same SHA tracking: WS `marketplace/repository/refresh`
+  `{repository: "1285095493"}`, then WS `marketplace/repository/install` `{repository: …}` (returns
+  only after the files are written — preferred over `update/install`), then restart. Other
+  commands: `marketplace/repository/info|version|releases`, `marketplace/repositories/list`
+  (source: `homeassistant/components/marketplace/websocket/` in HA core). Used for v0.0.143.
+  Supervisor REST (`/api/hassio/addons/...`) is blocked except logs — use WS `supervisor/api`
+  `{endpoint, method}`; MA's own API (8095) needs auth — go through ingress (WS `supervisor/api`
+  `/ingress/session` → cookie `ingress_session` on `/api/hassio_ingress/<entry>/ws`).
   Verify by fetching the new version-stamped card path (only exists in the new code)
   and grepping the index HTML for the injected `/axium/axium-source-card-<ver>.js`.
 - **ALWAYS verify AFTER the restart that the entry actually loaded** — check
