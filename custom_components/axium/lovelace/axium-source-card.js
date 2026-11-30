@@ -1403,12 +1403,23 @@ class AxiumHubCardEditor extends HTMLElement {
           ? { select: { mode: "dropdown", options } }
           : { text: {} },
       },
+      ...this._extraSchema(data),
       { name: "name", selector: { text: {} } },
       { name: "hide_title", selector: { boolean: {} } },
     ];
     this._form.computeLabel = (s) =>
       ({
-        hide_title: "Hide card title", hub: "Amplifier", name: "Card name (optional)" }[s.name] || s.name);
+        hide_title: "Hide card title", hub: "Amplifier", name: "Card name (optional)",
+        ...this._extraLabels() }[s.name] || s.name);
+  }
+
+  /** Extra ha-form fields after "hub" (subclasses add card-specific options). */
+  _extraSchema(data) {
+    return [];
+  }
+
+  _extraLabels() {
+    return {};
   }
 
   _changed(ev) {
@@ -1421,6 +1432,34 @@ class AxiumHubCardEditor extends HTMLElement {
         composed: true,
       })
     );
+  }
+}
+
+/**
+ * Quick Play editor: the hub editor plus a "Stream" choice — Automatic (the
+ * remembered / first available amp) or one specific amp, stored by its amp
+ * DEVICE id so renaming the amp doesn't break the card.
+ */
+class AxiumQuickPlayCardEditor extends AxiumHubCardEditor {
+  _extraSchema(data) {
+    const amps = axiumAmps(this._hass, data.hub);
+    const options = [
+      { value: "", label: "Automatic" },
+      ...amps.map((a) => ({ value: a.id, label: a.name })),
+    ];
+    if (!data.stream) data.stream = "";
+    return [{ name: "stream", selector: { select: { mode: "dropdown", options } } }];
+  }
+
+  _extraLabels() {
+    return { stream: "Stream (amp) to open on" };
+  }
+
+  _changed(ev) {
+    const value = { ...ev.detail.value };
+    if (!value.stream) delete value.stream; // "Automatic" = no key
+    ev.detail.value = value;
+    super._changed(ev);
   }
 }
 
@@ -5325,7 +5364,9 @@ class AxiumVolumesCardEditor extends HTMLElement {
  *  options (service `axium.set_quickplay`, read from the `axium_quickplay`
  *  media_player attribute) so they SYNC across every device; a one-time
  *  migration lifts any legacy per-browser localStorage list into that store.
- *  Reuses the shared <axium-ma-search> in "pick" mode to choose media. */
+ *  Reuses the shared <axium-ma-search> in "pick" mode to choose media.
+ *  Config `stream` (amp device id, own editor) pins the stream it opens on;
+ *  unset = Automatic (remembered / first available amp). */
 class AxiumQuickPlayCard extends HTMLElement {
   constructor() {
     super();
@@ -5365,7 +5406,7 @@ class AxiumQuickPlayCard extends HTMLElement {
   }
 
   static getConfigElement() {
-    return document.createElement("axium-hub-card-editor");
+    return document.createElement("axium-quickplay-card-editor");
   }
 
   static getStubConfig(hass) {
@@ -5377,7 +5418,7 @@ class AxiumQuickPlayCard extends HTMLElement {
     return this._config.hub || (axiumHubs(this._hass)[0] || {}).id;
   }
 
-  /** The Music Assistant player whose friendly name equals `name`. */
+  /** The Music Assistant player going by `name` (see axiumMaPlayerByName). */
   _maByName(name) {
     return axiumMaPlayerByName(this._hass, name);
   }
@@ -5761,21 +5802,35 @@ class AxiumQuickPlayCard extends HTMLElement {
     );
   }
 
+  /** The stream to show: one the user tapped this session; else the stream set
+   *  in the card config (`stream` = amp device id); else the remembered one if
+   *  it's available; else the first AVAILABLE amp (master first). An automatic
+   *  pick is re-evaluated every render, so it never sticks to an offline amp
+   *  (or to the only amp that resolved while another didn't). */
   _selPlayer(amps) {
-    if (this._sel && amps.some((a) => a.player === this._sel)) return this._sel;
+    const listed = (p) => p && amps.some((a) => a.player === p);
+    const avail = (p) => {
+      const st = this._hass.states[p];
+      return !!st && st.state !== "unavailable";
+    };
+    if (this._selUser && listed(this._sel)) return this._sel;
+    const pinned = this._config.stream && amps.find((a) => a.id === this._config.stream);
+    if (pinned) return pinned.player;
     let remembered = null;
     try {
       remembered = localStorage.getItem(`axium-quickplay-src:${this._hubId()}`);
     } catch (e) {
       /* ignore */
     }
-    if (remembered && amps.some((a) => a.player === remembered)) return remembered;
-    return amps.length ? amps[0].player : null;
+    if (listed(remembered) && avail(remembered)) return remembered;
+    const live = amps.find((a) => avail(a.player)) || amps[0];
+    return live ? live.player : null;
   }
 
   _selectStream(player) {
     if (!player) return;
     this._sel = player;
+    this._selUser = true;
     this._roomsHint = false;
     try {
       localStorage.setItem(`axium-quickplay-src:${this._hubId()}`, player);
@@ -6310,6 +6365,7 @@ if (!customElements.get("axium-source-card")) {
   customElements.define("axium-volumes-card", AxiumVolumesCard);
   customElements.define("axium-volumes-card-editor", AxiumVolumesCardEditor);
   customElements.define("axium-quickplay-card", AxiumQuickPlayCard);
+  customElements.define("axium-quickplay-card-editor", AxiumQuickPlayCardEditor);
 
   window.customCards = window.customCards || [];
   window.customCards.push(

@@ -668,7 +668,11 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   instant while options round-trip. **One-time localStorage→options migration** (`_migrateLegacy`, guarded
   by `axium-quickplay-migrated:<hub>`) lifts any legacy per-browser `axium-quickplay:<hub>` list when the
   server list is empty. Only the **selected stream** stays local (`axium-quickplay-src:<hub>`, a per-device
-  UI pref). Reuses `axium-hub-card-editor` (hub + name). The picker overlay is the responsive sheet pattern
+  UI pref). **Stream selection (`_selPlayer`, v0.0.143):** a tap this session (`_selUser`) → config `stream`
+  (amp DEVICE id) → the remembered stream if AVAILABLE → the first available amp (master first). The old code
+  kept whichever amp resolved first, so while Axium 1's MA player didn't match by name it sat on the offline
+  Axium 2. Own editor `axium-quickplay-card-editor` = `AxiumHubCardEditor` subclass (hub + name + "Stream"
+  dropdown, "Automatic" = no key) via the hub editor's `_extraSchema`/`_extraLabels` hooks. The picker overlay is the responsive sheet pattern
   (mobile almost-full, desktop ~520px); an open picker survives hass updates (`_render` refreshes the
   search's `.hass`).
   **Rooms picker (v0.0.138):** a `.roomsbtn` under the stream pills summarises the selected amp's rooms on

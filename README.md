@@ -823,6 +823,12 @@ automatically the first time the new card loads.) Which stream is selected is a
 per-device convenience and stays local. Requires the amp's Music Assistant player
 to be named after the amp device (e.g. rename it to "Axium 1" in Music Assistant).
 
+**Which stream it opens on** is set in the card editor: **Stream (amp) to open on**
+= *Automatic* (default — the stream you last picked on that device if it's online,
+otherwise the first online amp, main amp first; an offline amp is never picked
+automatically) or one specific amp (YAML: `stream: <amp device id>`). Tapping
+another stream pill still switches for as long as the page is open.
+
 ## Sleep timer & alarms
 
 - **Sleep timer** — each zone has a *Sleep timer* number (minutes). Set it and the
