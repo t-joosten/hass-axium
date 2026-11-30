@@ -20,13 +20,9 @@ import voluptuous as vol
 from homeassistant.components import media_source
 from homeassistant.components.media_player import async_process_play_media_url
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import (
-    config_validation as cv,
-    device_registry as dr,
-    entity_registry as er,
-)
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import dlna
@@ -56,6 +52,7 @@ from .helpers import (
     get_presets,
     get_quickplay,
     get_zones,
+    ma_player_by_name,
 )
 from .protocol import level_to_volume
 
@@ -283,7 +280,7 @@ def _amp_ma_player_for_zone(
 
     A zone device's ``via_device`` is its amp device; the user renames the amp's
     MA player to that device's name (e.g. "Axium 1"). Returns the MA media_player
-    whose friendly name equals the amp device name, or None.
+    going by the amp device name (``helpers.ma_player_by_name``), or None.
     """
     dev_reg = dr.async_get(hass)
     zone_dev = dev_reg.async_get_device(
@@ -294,25 +291,17 @@ def _amp_ma_player_for_zone(
     amp_dev = dev_reg.async_get(zone_dev.via_device_id)
     if amp_dev is None:
         return None
-    want = (amp_dev.name_by_user or amp_dev.name or "").strip().lower()
-    if not want:
-        return None
-    ent_reg = er.async_get(hass)
-    for ent in ent_reg.entities.values():
-        if ent.domain != "media_player" or ent.platform != "music_assistant":
-            continue
-        state = hass.states.get(ent.entity_id)
-        if state and (state.name or "").strip().lower() == want:
-            return ent.entity_id
-    return None
+    return ma_player_by_name(hass, amp_dev.name_by_user or amp_dev.name)
 
 
 async def _ma_announce(hass: HomeAssistant, player: str, media_url: str) -> None:
     """Play ``media_url`` as a Music Assistant announcement; blocks until done.
 
     MA stops what the player was streaming, plays the clip, then resumes the
-    same track at the same position (not for Spotify Connect: MA 2.10's plugin
-    can't send play back to the Spotify session). ``announce_volume`` is pinned
+    same track at the same position. NOT for a live source (Spotify Connect):
+    MA's stop releases the Connect session and its resume then fails — the
+    caller pauses such a source first and resumes it itself (``ma_live_source``),
+    so MA finds the player idle here. ``announce_volume`` is pinned
     to the player's current volume so MA doesn't change it — the zones already
     got the notification volume over the control protocol, and with Spotify
     Connect active MA's volume sync times out (~10s) before the clip plays.
@@ -327,20 +316,43 @@ async def _ma_announce(hass: HomeAssistant, player: str, media_url: str) -> None
     )
 
 
+def ma_live_source(state: State | None) -> bool:
+    """True when a Music Assistant player is playing a live plugin source.
+
+    Spotify Connect (and MA's other plugin sources) report a content id like
+    ``spotify_connect://audio_source/<player>``; queue playback doesn't. Such a
+    source must be PAUSED, never stopped, around an announcement or a restart:
+    an MA-side stop makes the Spotify Connect plugin release the Connect session
+    (``on_source_unselected`` → ``deactivate``), after which MA can't get it back
+    (go-librespot ``/player/play`` → 500) and the music stays off. A pause keeps
+    the session, and ``media_play`` resumes it (verified on hardware: audio back
+    ~1.6 s after the play, MA 2.10.14).
+    """
+    if state is None:
+        return False
+    attrs = state.attributes
+    return any(
+        "://audio_source/" in str(attrs.get(key) or "")
+        for key in ("media_content_id", "app_id")
+    )
+
+
 async def _wait_player_state(
     states: asyncio.Queue[str],
-    task: asyncio.Task,
+    task: asyncio.Task | None,
     predicate: Callable[[str], bool],
     timeout: float,
 ) -> None:
     """Wait for a queued player state matching ``predicate``.
 
-    Returns early when ``task`` (the announcement) has finished or after
+    Returns early when ``task`` (the announcement, if any) has finished or after
     ``timeout`` seconds, so a missed state transition never stalls the caller.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    while not task.done() and (remaining := deadline - loop.time()) > 0:
+    while (task is None or not task.done()) and (
+        remaining := deadline - loop.time()
+    ) > 0:
         try:
             state = await asyncio.wait_for(states.get(), min(remaining, 0.5))
         except TimeoutError:
@@ -638,6 +650,29 @@ async def _async_play_notification(hass: HomeAssistant, call: ServiceCall) -> No
                             states.put_nowait(new.state)
 
                     unsub = async_track_state_change_event(hass, [player], _on_change)
+                    # A live source (Spotify Connect) is paused here and resumed
+                    # by us after the clip: MA's own stop would drop the Connect
+                    # session for good (see ma_live_source).
+                    resume_live = False
+                    if was_playing and ma_live_source(st):
+                        try:
+                            await hass.services.async_call(
+                                "media_player",
+                                "media_pause",
+                                {"entity_id": player},
+                                blocking=True,
+                            )
+                            await _wait_player_state(
+                                states, None, lambda s: s != "playing", 10
+                            )
+                            resume_live, was_playing = True, False
+                        except Exception as err:  # noqa: BLE001 - announce anyway
+                            _LOGGER.warning(
+                                "axium.play_notification: pausing the live source "
+                                "on %s failed (%s) — it may not resume",
+                                player,
+                                err,
+                            )
                     task = hass.async_create_task(_ma_announce(hass, player, media_url))
                     try:
                         if was_playing:  # MA stops the music first
@@ -668,6 +703,30 @@ async def _async_play_notification(hass: HomeAssistant, call: ServiceCall) -> No
                         await _wait_pushed()
                     finally:
                         unsub()
+                        if resume_live:
+                            # Silence our own pushes (fallback path) first, and
+                            # forget them, so the restore's stop can't cut the
+                            # resumed stream.
+                            own = {
+                                _renderer_url_for_zone(controller, entry, z)
+                                for z in player_zones
+                            }
+                            for url in [u for u in pushed_urls if u in own]:
+                                pushed_urls.remove(url)
+                                await dlna.async_stop(hass, url)
+                            try:
+                                await hass.services.async_call(
+                                    "media_player",
+                                    "media_play",
+                                    {"entity_id": player},
+                                    blocking=True,
+                                )
+                            except Exception as err:  # noqa: BLE001 - restore anyway
+                                _LOGGER.warning(
+                                    "axium.play_notification: resuming %s failed: %s",
+                                    player,
+                                    err,
+                                )
 
                 async def _wait_pushed() -> None:
                     duration = call.data.get("duration")

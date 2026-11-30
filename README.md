@@ -397,12 +397,18 @@ Music Assistant streams to each amp over the network. If that link breaks (a net
 blip, a Home Assistant / Music Assistant restart), MA can keep showing the amp as
 **playing** while the amp actually receives nothing — the rooms are on the Media
 Player source but silent. The integration watches for this: every ~30 s, for each amp
-with a room listening to its stream, it asks the amp itself whether it's playing. If the
-amp has had nothing for two checks in a row while MA claims to play, it **restarts the
-stream automatically** (stop, then play — the current track starts over) and logs a
-warning. It never acts during or right after a notification, and at most once every 5
-minutes per amp. A Spotify Connect stream can't be restarted this way (press play in
-Spotify).
+with a room listening to its stream, it asks the amp itself whether it's playing. It
+also catches a stream that *starts* but never makes a sound (seen once with Spotify
+Connect: the amp's renderer said "playing" while the room stayed silent for almost 4
+minutes): the amp reports its elapsed time about once a second while it really plays,
+so if MA has claimed to play for 30 s and the amp's clock hasn't moved, that counts too.
+If the amp has had nothing for two checks in a row while MA claims to play, it
+**restarts the stream automatically** and logs a warning — stop then play for Music
+Assistant's own queue (the current track starts over), and **pause then play for
+Spotify Connect** (a stop would end the Spotify session; pause/play keeps it and the
+sound is back within ~2 s). It never acts during or right after a notification, at
+most once every 5 minutes per amp, and a "no sound" restart is only repeated once the
+amp has played again in between.
 
 ### Stream volume (phone / Music Assistant volume control)
 
@@ -520,7 +526,8 @@ amp still caps each zone at its *Maximum volume*. (*Alarm volume* is for alarm
 **announcements** such as a security alarm; wake-up alarms have their own volume.)
 
 **When the zone's amp has a Music Assistant player** (named after the amp device,
-e.g. "Axium 1" — see the matrix card), the sound is played as a **Music Assistant
+e.g. "Axium 1" — see the matrix card; the player's friendly name, its entity name or
+its device name may match, so "Axium 1 Axium 1" is fine), the sound is played as a **Music Assistant
 announcement** on that player: MA stops the music, plays the clip, and **resumes
 the same track at the same position**. Rooms that weren't listening to the stream
 are held muted until the music has stopped, and muted again the moment the clip
@@ -529,10 +536,11 @@ music volume until the music stops, switch to their announcement level, and get
 their music volume back before it resumes — so you never get a burst of music at
 alarm volume.
 
-> **Spotify Connect:** if the amp is playing via Spotify Connect (your phone),
-> the notification still plays, but the music does **not** resume by itself —
-> Music Assistant 2.10 can't send *play* back to a Spotify Connect session. Press
-> play in the Spotify app afterwards.
+> **Spotify Connect:** if the amp is playing via Spotify Connect (your phone), the
+> integration **pauses** Spotify first, plays the announcement, and then **resumes
+> Spotify** where it was. (Letting Music Assistant stop it instead would end the
+> Spotify Connect session — MA can't take it back afterwards, so the music would stay
+> off until you pressed play in the app.)
 
 **Otherwise** (no matching Music Assistant player, or it's unavailable) the sound is
 **pushed straight to each zone's built-in amp renderer** over UPnP — no DLNA
@@ -718,8 +726,9 @@ The row and column **headers are interactive** too:
   result type (Tracks, Albums, Playlists, Artists, Radio, …), each row showing cover art
   and the provider (Spotify, Radio, Local…). Tap a row to **play it**, or **›** to browse
   into it. There's also a **Browse Music Assistant** button for the full library. For all of this the amp's MA player must be **named the
-  same as the amplifier** (rename it to `Axium 1` / `Axium 2` in Music Assistant); the
-  panel shows a reminder if it isn't. There is intentionally **no "play on both amps"** — the two amps
+  same as the amplifier** (rename it to `Axium 1` / `Axium 2` in Music Assistant — its
+  friendly name, entity name or device name may match); the panel shows a reminder if
+  it isn't. There is intentionally **no "play on both amps"** — the two amps
   can't be time‑synced, so it would drift badly; for genuine whole‑home audio feed all the
   zone inputs from **one external streamer** (e.g. a WiiM). *Transport (play/pause/next/previous) only works while the
   stream is playing **through Music Assistant** — the amp's DLNA renderer ignores

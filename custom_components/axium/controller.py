@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import logging
 import math
 import re
+import time
 
 from . import protocol
 from .const import (
@@ -313,6 +314,12 @@ class AxiumController:
         self._mac: str | None = None
         # Now-playing state keyed by media source data byte.
         self._media: dict[int, MediaState] = {}
+        # Per zone: (last reported media position, monotonic time it last
+        # CHANGED). The amp pushes its elapsed time (0x3E/09h) about once a
+        # second to every zone on its Media Player only while that player
+        # actually outputs audio, so this is ground truth for "the amp is
+        # playing" — unlike MA's own state or the DLNA renderer's.
+        self._media_progress: dict[int, tuple[int, float]] = {}
         # Media-player source bytes the amp actually reports (it answers a media
         # status request for a real internal player, e.g. 0x12; not for absent
         # ones like AirPlay 0x10). Exposed as selectable sources.
@@ -651,7 +658,7 @@ class AxiumController:
                 self._notify_diagnostics()
             return
         elif command == CMD_MEDIA_STATUS and len(data) >= 2:
-            self._handle_media_status(data)
+            self._handle_media_status(data, zone)
             return
         elif command == CMD_AUTO_POWER and len(data) >= 4:
             self._auto_power_options = data[2]
@@ -756,7 +763,7 @@ class AxiumController:
             asyncio.ensure_future(self._request_auto_power())
         self._schedule_stack_check()
 
-    def _handle_media_status(self, data: bytes) -> None:
+    def _handle_media_status(self, data: bytes, zone: int | None = None) -> None:
         """Update now-playing state from a Media Status (0x3E) notification."""
         source = data[0]
         param = data[1]
@@ -795,6 +802,10 @@ class AxiumController:
             media.art = _text()
         elif param == MS_POSITION and len(value) >= 2:
             media.position = value[0] << 8 | value[1]
+            if zone is not None:
+                prev = self._media_progress.get(zone)
+                if prev is None or prev[0] != media.position:
+                    self._media_progress[zone] = (media.position, time.monotonic())
         elif param == MS_LENGTH and len(value) >= 2:
             media.duration = value[0] << 8 | value[1]
 
@@ -810,6 +821,21 @@ class AxiumController:
     def media_state(self, source: int) -> MediaState:
         """Return (creating if needed) the cached media state for a source."""
         return self._media.setdefault(source, MediaState())
+
+    def media_progress_age(self, zones: list[int]) -> float | None:
+        """Seconds since the amp's elapsed time last advanced on any of ``zones``.
+
+        None when no advancing position was ever seen for them on this
+        connection.
+        """
+        times = [
+            self._media_progress[zone][1]
+            for zone in zones
+            if zone in self._media_progress
+        ]
+        if not times:
+            return None
+        return time.monotonic() - max(times)
 
     def media_sources(self) -> list[int]:
         """Return the internal media-player source bytes the amp reports."""

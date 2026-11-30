@@ -12,6 +12,8 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import (
     CONF_ADVANCED,
@@ -429,3 +431,54 @@ def get_sources(entry: ConfigEntry) -> list[dict[str, Any]]:
         return parse_source_spec(raw)
     except ValueError:
         return default_sources()
+
+
+def ma_player_names(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Every name a Music Assistant player goes by, lower-cased, best first.
+
+    The friendly name first (the historic match key), then the entity's own
+    registry name and its device's name. They differ once HA composes the
+    friendly name from both: an entity named "Axium 1" on a device named
+    "Axium 1" shows as "Axium 1 Axium 1", which an exact friendly-name match
+    never finds (seen on hardware, 2026-11: announcements silently fell back to
+    the stream-hijacking push and the stream watchdog had no player to watch).
+    """
+    names: list[str] = []
+    state = hass.states.get(entity_id)
+    if state is not None:
+        names.append(state.attributes.get("friendly_name") or "")
+    ent = er.async_get(hass).async_get(entity_id)
+    if ent is not None:
+        names += [ent.name or "", ent.original_name or ""]
+        if ent.device_id and (dev := dr.async_get(hass).async_get(ent.device_id)):
+            names += [dev.name_by_user or "", dev.name or ""]
+    out: list[str] = []
+    for name in names:
+        name = name.strip().lower()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def ma_player_by_name(hass: HomeAssistant, name: str | None) -> str | None:
+    """The Music Assistant media_player going by ``name`` (e.g. an amp's name).
+
+    An exact friendly-name match wins (so an unrelated player whose *device*
+    shares the name can't steal it); otherwise any of ``ma_player_names``.
+    """
+    want = (name or "").strip().lower()
+    if not want:
+        return None
+    players = [
+        ent.entity_id
+        for ent in er.async_get(hass).entities.values()
+        if ent.domain == "media_player" and ent.platform == "music_assistant"
+    ]
+    for eid in players:
+        state = hass.states.get(eid)
+        if state and (state.attributes.get("friendly_name") or "").strip().lower() == want:
+            return eid
+    for eid in players:
+        if want in ma_player_names(hass, eid):
+            return eid
+    return None

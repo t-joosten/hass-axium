@@ -214,6 +214,33 @@ function axiumAmps(hass, hubId) {
     .sort((a, b) => (a.master === b.master ? 0 : a.master ? -1 : 1));
 }
 
+// The Music Assistant media_player going by `name` (an amp's name, e.g.
+// "Axium 1"); returns its entity id or null. An exact friendly-name match wins;
+// else the entity's own registry name or its device's name. Needed because HA
+// composes the friendly name from both once the MA entity is named too: an
+// entity "Axium 1" on device "Axium 1" shows as "Axium 1 Axium 1", which an
+// exact friendly-name match never finds (seen on hardware 2026-11).
+function axiumMaPlayerByName(hass, name) {
+  const want = (name || "").trim().toLowerCase();
+  if (!want || !hass) return null;
+  const reg = hass.entities || {};
+  const devs = hass.devices || {};
+  const norm = (v) => (v || "").trim().toLowerCase();
+  const ids = Object.keys(hass.states).filter((id) => {
+    const e = reg[id];
+    return id.startsWith("media_player.") && e && e.platform === "music_assistant";
+  });
+  const exact = ids.find((id) => norm(hass.states[id].attributes.friendly_name) === want);
+  if (exact) return exact;
+  return (
+    ids.find((id) => {
+      const e = reg[id];
+      const d = devs[e.device_id];
+      return [e.name, d && d.name_by_user, d && d.name].some((v) => norm(v) === want);
+    }) || null
+  );
+}
+
 function axiumAmpNames(hass, hubId) {
   return axiumAmps(hass, hubId)
     .map((a) => a.name)
@@ -2877,21 +2904,10 @@ class AxiumMatrixCard extends HTMLElement {
     return (amp && (amp.name_by_user || amp.name)) || null;
   }
 
-  /** The Music Assistant player whose name exactly equals `name` (the amp's
-   *  stream). Exact match, so it never links to an unrelated same-named device. */
+  /** The Music Assistant player (state) going by `name` — the amp's stream. */
   _ampStreamPlayerByName(name) {
-    const want = (name || "").trim().toLowerCase();
-    if (!want) return null;
-    const reg = (this._hass && this._hass.entities) || {};
-    for (const id of Object.keys(this._hass.states)) {
-      if (!id.startsWith("media_player.")) continue;
-      const e = reg[id];
-      if (!e || e.platform !== "music_assistant") continue;
-      const st = this._hass.states[id];
-      const fn = st && (st.attributes.friendly_name || "").trim().toLowerCase();
-      if (fn && fn === want) return st;
-    }
-    return null;
+    const id = axiumMaPlayerByName(this._hass, name);
+    return id ? this._hass.states[id] : null;
   }
 
   /**
@@ -3681,17 +3697,7 @@ class AxiumAlarmsCard extends HTMLElement {
   }
 
   _maByName(name) {
-    const want = (name || "").trim().toLowerCase();
-    if (!want) return null;
-    const reg = this._hass.entities || {};
-    for (const id of Object.keys(this._hass.states)) {
-      if (!id.startsWith("media_player.")) continue;
-      const e = reg[id];
-      if (!e || e.platform !== "music_assistant") continue;
-      const fn = (this._hass.states[id].attributes.friendly_name || "").trim().toLowerCase();
-      if (fn === want) return id;
-    }
-    return null;
+    return axiumMaPlayerByName(this._hass, name);
   }
 
   _buildAddForm() {
@@ -5373,17 +5379,7 @@ class AxiumQuickPlayCard extends HTMLElement {
 
   /** The Music Assistant player whose friendly name equals `name`. */
   _maByName(name) {
-    const want = (name || "").trim().toLowerCase();
-    if (!want) return null;
-    const reg = this._hass.entities || {};
-    for (const id of Object.keys(this._hass.states)) {
-      if (!id.startsWith("media_player.")) continue;
-      const e = reg[id];
-      if (!e || e.platform !== "music_assistant") continue;
-      const fn = (this._hass.states[id].attributes.friendly_name || "").trim().toLowerCase();
-      if (fn === want) return id;
-    }
-    return null;
+    return axiumMaPlayerByName(this._hass, name);
   }
 
   /** Amp streams (Axium 1/2) that have a resolvable MA player, with their zones. */

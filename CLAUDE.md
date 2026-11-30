@@ -534,9 +534,18 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   when the clip ends (before MA resumes) — via `async_track_state_change_event` + `_wait_player_state`
   (returns on match / announcement-task done / timeout). The `finally` restore now sends MUTE_OFF as
   well as MUTE_ON (it used to only re-mute). `DATA_NOTIFYING[entry_id]` is set for the duration.
-  **Spotify Connect can't be resumed** (MA 2.10.4 `spotify_connect` plugin: `cmd/play` → go-librespot
-  `resume()` fails "Failed to send play command to backend" — verified; neither `media_play` nor the
-  announcement's resume works). User presses play in Spotify. Not fixable integration-side. **Ducking
+  **Spotify Connect: PAUSE it, never let MA stop it (v0.0.142, verified MA 2.10.14).** MA's announcement
+  STOPS the queue → stream teardown → the plugin's `on_source_unselected` sees `daemon.playing` and calls
+  `backend.deactivate()` = **releases the Connect session**; MA's resume then tries "Taking Spotify playback
+  back" → go-librespot `/player/play` **500** → music stays off (MA log, 2026-11-28). A `media_pause` instead
+  (→ `on_source_control(PAUSE)`, `playing` cleared BEFORE the pause-stop) keeps the session; `media_play`
+  → `backend.resume()` → MA restarts the amp stream, **same track, audio back ~1.6-2 s** (measured on the
+  amp's renderer). So `_announce`: if the MA player is playing a live source (`ma_live_source` = content id /
+  `app_id` contains `://audio_source/`), `media_pause` + wait idle → MA `play_announcement` on the IDLE player
+  (no stop, no MA resume) → after the clip `media_play` (in `_announce`'s finally, after joiners re-muted /
+  listeners' levels restored, before the zone restore; fallback pushes of that amp are stopped + removed from
+  `pushed_urls` first so the restore can't cut the resumed stream). Verified live: pause → announce →
+  play resumed "Sally MacLennane" on the same session. **Ducking
   (music lowered under the voice) is impossible**: a zone is one source and an amp's zones share one
   stream; nothing upstream mixes. Don't re-attempt.
   **Per-zone announce levels (v0.0.136):** each zone has `AxiumNotifyVolume` numbers (number.py,
@@ -861,7 +870,24 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   (`amp_renderer_urls`); `stream_is_dead` = amp answered and none in `dlna.ACTIVE_STATES` (all-unreachable is
   NOT dead). Acts after `DEAD_CHECKS`=2 consecutive dead checks, `COOLDOWN` 300 s per player, silent while
   `DATA_NOTIFYING` and `QUIET_AFTER_NOTIFY` 60 s after. Recovery = stop → wait until MA leaves "playing" → +1 s
-  → play. Reuses `services._amp_ma_player_for_zone` / `_renderer_url_for_zone`.
+  → play; **a live source (Spotify Connect) is `media_pause`d instead of stopped** (a stop kills the Connect
+  session, see the notification note). Reuses `services._amp_ma_player_for_zone` / `_renderer_url_for_zone`.
+  **Stall detection (v0.0.142):** 2026-11-30 a cold Spotify Connect start stayed SILENT 3m45s (MA streaming,
+  renderer apparently PLAYING/TRANSITIONING — the renderer check saw nothing wrong; a 2nd cold start the same
+  day took 1.5 s, pause→play 1.6 s, so it's an intermittent amp-side hang, not codec/buffering — MA's
+  "prefer WAV for live sources" is NOT the fix). Ground truth = the amp's **`0x3E`/`09h` elapsed-time pushes**:
+  ~1/s to every zone on the Media Player, ONLY while the amp's player outputs audio (verified for MA queue AND
+  Spotify Connect; a zone entity's ~1 s state-write cadence in history is the visible trace).
+  `controller.media_progress_age(zones)` = seconds since the position last CHANGED on those zones.
+  `stream_is_stalled`: MA "playing" ≥ `STALL_SECONDS` (30, from the MA state's `last_changed`) and no progress
+  within 30 s → counts as dead (same 2-check/cooldown rules). Guard `_stall_fixed`: after a stall-restart,
+  no further stall-restart until progress is seen again (an amp that never pushes positions → at most one).
+- **MA player lookup MUST go through `helpers.ma_player_by_name` (py) / `axiumMaPlayerByName` (card).** It
+  was an exact FRIENDLY-name match everywhere; on the live box the MA entity has registry name "Axium 1" on a
+  device named "Axium 1", so HA composes the friendly name **"Axium 1 Axium 1"** (since ~2026-11-17) and
+  nothing matched: announcements silently used the stream-hijacking push fallback (= "announcements stop the
+  music") and the stream watchdog found no player, so it never ran. The helpers match friendly name first,
+  then entity-registry `name`/`original_name`, then the device `name_by_user`/`name`.
 
 - Test instance: `http://192.168.1.119:8123` (LAN, reachable from the user's PC).
   The card view is `requires_auth=False`, so the card JS and the frontend index HTML

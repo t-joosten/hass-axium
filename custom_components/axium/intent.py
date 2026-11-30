@@ -39,7 +39,7 @@ from .const import (
     SOURCE_BYTE_TO_NAME,
     SOURCE_MEDIA_PLAYER_BYTE,
 )
-from .helpers import get_presets, get_sources
+from .helpers import get_presets, get_sources, ma_player_by_name
 from .voice_sentences import (
     INTENT_ANNOUNCE,
     INTENT_PRESET,
@@ -225,18 +225,8 @@ def _amp_device_for_entity(hass: HomeAssistant, zone_entity: str):
 
 @callback
 def _ma_player_by_name(hass: HomeAssistant, name: str) -> str | None:
-    """The Music Assistant player whose friendly name equals ``name``."""
-    want = (name or "").strip().lower()
-    if not want:
-        return None
-    reg = er.async_get(hass)
-    for ent in reg.entities.values():
-        if ent.domain != "media_player" or ent.platform != "music_assistant":
-            continue
-        state = hass.states.get(ent.entity_id)
-        if state and (state.name or "").strip().lower() == want:
-            return ent.entity_id
-    return None
+    """The Music Assistant player going by ``name`` (see helpers.ma_player_by_name)."""
+    return ma_player_by_name(hass, name)
 
 
 # --------------------------------------------------------------------------- #

@@ -48,6 +48,7 @@ from .helpers import (
     get_alarms,
     get_units,
     get_zones,
+    ma_player_by_name,
     primary_amp_identifier,
     units_config,
     zone_device_model,
@@ -616,25 +617,14 @@ def _master_stream_player(hass: HomeAssistant, entry: ConfigEntry) -> str | None
         hub and (hub.name_by_user or hub.name),
         entry.title,
     ]
-    registry = er.async_get(hass)
-    ma_players = [
-        ent.entity_id
-        for ent in registry.entities.values()
-        if ent.domain == "media_player" and ent.platform == "music_assistant"
-    ]
     seen: set[str] = set()
     for candidate in candidates:
-        if not candidate:
-            continue
-        want = candidate.strip().lower()
+        want = (candidate or "").strip().lower()
         if not want or want in seen:
             continue
         seen.add(want)
-        for eid in ma_players:
-            state = hass.states.get(eid)
-            fn = state and (state.attributes.get("friendly_name") or "").strip().lower()
-            if fn == want:
-                return eid
+        if player := ma_player_by_name(hass, want):
+            return player
     return None
 
 
