@@ -428,9 +428,15 @@ Hook it up in Music Assistant once:
    `number.…_stream_volume` entity under **volume controls**.
 2. **Settings → Players → Axium 1 → Volume control** → pick that entity.
    Repeat for Axium 2 with its own Stream volume.
+3. For the **Spotify app's** volume slider/phone buttons: **Settings → Providers →
+   Spotify Connect → Spotify app volume behavior → Sync Spotify app volume**. The
+   default *Player volume only* pins the app at 100 % and never passes its
+   changes on.
 
-From then on the MA volume slider, and your phone's volume buttons on Spotify
-Connect, move the actual rooms. While a notification plays, MA's temporary
+From then on the MA volume slider, and the Spotify app's volume on Spotify
+Connect, move the actual rooms — and changing a room's volume elsewhere moves the
+Spotify app's slider too. The amp's volume has coarser steps than the app
+(about 2.5 %), so a single 1 % nudge may not change the sound. While a notification plays, MA's temporary
 announcement volume changes are ignored (the notification sets the zones'
 volume itself).
 

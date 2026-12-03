@@ -581,6 +581,14 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   sets it in MA as the amp player's **volume control** (HA plugin → player controls → volume controls;
   MA 2.10 supports `number`/`input_number` via `set_value` 0-100 and reads the state as an int). Sets are
   ignored while `DATA_NOTIFYING` is true (MA applies/restores a temp announcement volume).
+  **Live box wired 2026-12-03:** HA plugin `volume_controls` = both stream-volume numbers, Axium 1
+  `volume_control` = `number.axium_1_stream_volume` (verified: MA volume_set → zone moves in <1 s).
+  The Spotify **app** slider only reaches MA with the Spotify Connect plugin's `volume_mode:
+  sync_spotify` (default `player_only` pins the app at 100 % and drops its changes). The plugin now runs
+  the **Soloist** engine (official client): go-librespot logged in a second household account but
+  Spotify refused the audio key (code 1) for every track. NB `config/providers/get` still shows
+  `backend: go_librespot`; the real engine is in `setup_data` (`get_setup_value`), so saving other plugin
+  values does not revert it. Amp volume quantises to ~2.5 % steps (a 1 % set can read back unchanged).
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,
