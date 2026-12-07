@@ -241,6 +241,41 @@ function axiumMaPlayerByName(hass, name) {
   );
 }
 
+// A Music Assistant player on a live plugin source (Spotify Connect reports
+// app_id / content id "spotify_connect://audio_source/<player>").
+function axiumMaLiveSource(st) {
+  const a = (st && st.attributes) || {};
+  return [a.app_id, a.media_content_id].some((v) => String(v || "").includes("://audio_source/"));
+}
+
+const AXIUM_LIVE_RESUME_MS = 3500;
+
+// Start an amp's MA stream (the cards' "play"). MA keeps a live source (Spotify
+// Connect) selected after its session ended, and then media_play silently does
+// nothing (seen 2026-12-07: idle for hours, every play ignored). So: play, and if
+// the player is still not playing on that live source a moment later, switch it
+// to its own queue ("Music Assistant Queue") and play again. A still-connected,
+// paused Spotify session resumes on the first play and is left alone.
+// `getHass` returns the CURRENT hass (the object passed in goes stale).
+function axiumResumeStream(hass, playerId, getHass) {
+  if (!hass || !playerId) return;
+  hass.callService("media_player", "media_play", { entity_id: playerId });
+  if (!axiumMaLiveSource(hass.states[playerId])) return;
+  setTimeout(() => {
+    const h = (getHass && getHass()) || hass;
+    const st = h.states[playerId];
+    if (!st || st.state === "playing" || !axiumMaLiveSource(st)) return;
+    const list = Array.isArray(st.attributes.source_list) ? st.attributes.source_list : [];
+    const queue = list.includes("Music Assistant Queue") ? "Music Assistant Queue" : list[0];
+    if (!queue) return;
+    Promise.resolve(
+      h.callService("media_player", "select_source", { entity_id: playerId, source: queue })
+    )
+      .then(() => h.callService("media_player", "media_play", { entity_id: playerId }))
+      .catch(() => {});
+  }, AXIUM_LIVE_RESUME_MS);
+}
+
 function axiumAmpNames(hass, hubId) {
   return axiumAmps(hass, hubId)
     .map((a) => a.name)
@@ -2238,8 +2273,6 @@ class AxiumMatrixCard extends HTMLElement {
     const st = this._hass.states[zoneId];
     const sid = Number(src);
     const on = st && !OFF_STATES.includes(st.state);
-    const play = (id, svc) =>
-      this._hass.callService("media_player", svc, { entity_id: id });
     const enable = () => {
       // Put the zone on the Media Player source (select_source powers it on).
       if (!(on && this._currentSourceId(st) === sid)) {
@@ -2261,7 +2294,8 @@ class AxiumMatrixCard extends HTMLElement {
       }
       const col = this._amps().find((a) => a.id === ampId);
       const ma = col && this._ampStreamPlayerByName(col.name);
-      if (ma && ma.state !== "playing") play(ma.entity_id, "media_play");
+      if (ma && ma.state !== "playing")
+        axiumResumeStream(this._hass, ma.entity_id, () => this._hass);
       enable();
       return;
     }
@@ -2622,7 +2656,7 @@ class AxiumMatrixCard extends HTMLElement {
     if (!preset || !amp || !streamCol) return;
     const sid = streamCol.id;
     const ma = this._ampStreamPlayerByName(amp.name);
-    if (ma) this._hass.callService("media_player", "media_play", { entity_id: ma.entity_id });
+    if (ma) axiumResumeStream(this._hass, ma.entity_id, () => this._hass);
     // Per-amp streams: a preset only affects this amp's own zones.
     const scope = [...amp.zones];
     const target = new Set(preset.zones || []);
@@ -2888,11 +2922,8 @@ class AxiumMatrixCard extends HTMLElement {
   _togglePlayStop(maId) {
     if (!this._panel) return;
     const playing = this._panel.streamPlaying !== false;
-    this._hass.callService(
-      "media_player",
-      playing ? "media_stop" : "media_play",
-      { entity_id: maId }
-    );
+    if (playing) this._hass.callService("media_player", "media_stop", { entity_id: maId });
+    else axiumResumeStream(this._hass, maId, () => this._hass);
     this._panel.streamPlaying = !playing;
     this._setStreamPlayIcon();
   }
@@ -5636,7 +5667,7 @@ class AxiumQuickPlayCard extends HTMLElement {
       // Resume the amp's stream so the room actually hears something.
       const st = this._hass.states[amp.player];
       if (st && st.state !== "playing")
-        this._hass.callService("media_player", "media_play", { entity_id: amp.player });
+        axiumResumeStream(this._hass, amp.player, () => this._hass);
     }
     this._rememberRooms(amp.id, amp.zones.filter((zz) => on.has(zz)));
   }

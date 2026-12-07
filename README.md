@@ -413,6 +413,14 @@ sound is back within ~2 s). It never acts during or right after a notification, 
 most once every 5 minutes per amp, and a "no sound" restart is only repeated once the
 amp has played again in between.
 
+**Play after a Spotify Connect session ended.** When the phone leaves Spotify Connect,
+Music Assistant keeps *Spotify Connect* selected as the amp player's source, and from
+then on its play button does nothing. When the cards (stream cell, stream panel ▶,
+preset, Quick Play room) or a voice command start an amp's stream, they press play
+and, if the player is still silent on Spotify Connect ~3.5 s later, switch it back to
+**Music Assistant Queue** and play that. A paused but still-connected Spotify session
+just resumes.
+
 ### Stream volume (phone / Music Assistant volume control)
 
 The amplifier **ignores the DLNA renderer volume**, so turning the volume up or

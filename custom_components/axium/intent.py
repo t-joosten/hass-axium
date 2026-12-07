@@ -278,8 +278,13 @@ class SetSourceIntent(_AxiumIntent):
             reply_source = amp_name
             player = _ma_player_by_name(hass, amp_name)
             if player:
-                await hass.services.async_call(
-                    "media_player", "media_play", {"entity_id": player}, blocking=False
+                # Resumes or, if MA is stuck on an ended Spotify Connect
+                # session, falls back to its queue — in the background so the
+                # spoken reply isn't held up by that wait.
+                from .services import async_resume_stream  # noqa: PLC0415
+
+                hass.async_create_background_task(
+                    async_resume_stream(hass, player), "axium_resume_stream"
                 )
         return self._speak(
             intent_obj,

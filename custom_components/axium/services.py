@@ -337,6 +337,59 @@ def ma_live_source(state: State | None) -> bool:
     )
 
 
+# How long to give a live source to resume before falling back to the queue.
+LIVE_RESUME_WAIT = 3.5
+MA_QUEUE_SOURCE = "Music Assistant Queue"
+
+
+def ma_queue_source(state: State | None) -> str | None:
+    """The source name that selects a Music Assistant player's own queue."""
+    sources = state.attributes.get("source_list") if state else None
+    if not isinstance(sources, list) or not sources:
+        return None
+    return MA_QUEUE_SOURCE if MA_QUEUE_SOURCE in sources else sources[0]
+
+
+async def async_resume_stream(hass: HomeAssistant, player: str) -> None:
+    """Start an amp's Music Assistant stream, like pressing play.
+
+    MA keeps a live plugin source (Spotify Connect) selected after its session
+    ended (the phone disconnected), and then ``media_play`` silently does
+    nothing — MA hands it to the dead source (seen 2026-12-07: idle for hours,
+    every play ignored). So play, and if the player is still not playing on that
+    live source after LIVE_RESUME_WAIT, switch it back to its own queue and play
+    again. A still-connected (paused) Spotify session resumes on the first play
+    and is left alone.
+    """
+    await hass.services.async_call(
+        "media_player", "media_play", {"entity_id": player}, blocking=True
+    )
+    if not ma_live_source(hass.states.get(player)):
+        return
+    await asyncio.sleep(LIVE_RESUME_WAIT)
+    state = hass.states.get(player)
+    if state is None or state.state == "playing" or not ma_live_source(state):
+        return
+    queue = ma_queue_source(state)
+    if queue is None:
+        return
+    _LOGGER.info(
+        "Axium: %s stays idle on a live source (session gone) — "
+        "switching it to %s and playing",
+        player,
+        queue,
+    )
+    await hass.services.async_call(
+        "media_player",
+        "select_source",
+        {"entity_id": player, "source": queue},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "media_player", "media_play", {"entity_id": player}, blocking=True
+    )
+
+
 async def _wait_player_state(
     states: asyncio.Queue[str],
     task: asyncio.Task | None,

@@ -915,6 +915,15 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   `stream_is_stalled`: MA "playing" ≥ `STALL_SECONDS` (30, from the MA state's `last_changed`) and no progress
   within 30 s → counts as dead (same 2-check/cooldown rules). Guard `_stall_fixed`: after a stall-restart,
   no further stall-restart until progress is seen again (an amp that never pushes positions → at most one).
+- **"MA doesn't start music" = stuck on an ENDED Spotify Connect source** (2026-12-07): after the
+  phone's Connect session ends, MA keeps `active_source = spotify_connect://audio_source/<player>`;
+  `media_play` then returns 200 and does NOTHING (idle for hours, nothing logged). `select_source`
+  `"Music Assistant Queue"` + `media_play` fixes it. So every place that STARTS an amp stream goes
+  through `services.async_resume_stream` (py, used by the voice SetSource intent) / `axiumResumeStream`
+  (card: matrix stream cell, preset-to-stream, stream-panel ▶, Quick Play room): play, then if still
+  not playing on a live source after 3.5 s → queue source + play. A live-but-paused session resumes on
+  the first play and is untouched. Don't use it for the announcement resume / watchdog (those resume a
+  session that was just paused and must stay on Spotify).
 - **MA player lookup MUST go through `helpers.ma_player_by_name` (py) / `axiumMaPlayerByName` (card).** It
   was an exact FRIENDLY-name match everywhere; on the live box the MA entity has registry name "Axium 1" on a
   device named "Axium 1", so HA composes the friendly name **"Axium 1 Axium 1"** (since ~2026-11-17) and
