@@ -313,7 +313,7 @@ class AxiumSensor(SensorEntity):
 
     async def async_update(self) -> None:
         """Request fresh diagnostics for this sensor's amp."""
-        await self._controller.async_request_extended_info(self._unit_id)
+        await self._controller.async_poll_extended_info(self._unit_id)
 
     @property
     def available(self) -> bool:

@@ -33,7 +33,10 @@ from a keypad or the front panel (a `local_push` integration — no polling).
 - 📡 State kept in sync over a persistent local connection — HA re-reads a zone
   right after each command, and polls every zone every 30s so changes made **on
   the amp itself** (front panel, IR) also show up (Axium amplifiers don't reliably
-  push their own control changes)
+  push their own control changes). The poll is paced (a short gap between
+  requests) and skips an amp that stopped answering, except about every 5 minutes;
+  a burst of requests, half of them for an offline amp in the stack, made the
+  Media Player stream drop out for a few seconds now and then
 - ♻️ Automatic reconnection with backoff
 
 ## Requirements

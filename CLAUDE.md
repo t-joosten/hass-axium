@@ -63,7 +63,17 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   (re-reads power/mute/volume/source for every known zone, **plus source names** so an on-amp
   rename shows without a reconnect) so on-amp changes reach HA and the cards. Firmware/temp come
   from the temperature sensor's own extended-info poll. Poll re-requests are cheap and cause no
-  state write when unchanged.
+  state write when unchanged. **The poll must be GENTLE (v0.0.145)** — the old one wrote every
+  zone's 4 reads + 4 extended-info requests (temp AND peak sensor each asked, for both units)
+  back to back, half for the OFFLINE expansion amp, and the amp's Media Player then dropped out
+  3-10 s on ~1 in 8 polls (the user's "random pauses", always on the poll's :00/:30 beat).
+  Measured 2026-12-07 off-beat with a 2nd TCP client replaying the exact 57-frame poll: control
+  3/20 bursts → dropout; same frames paced 30 ms apart 0/20; burst without the offline unit 0/20;
+  isolated SOAP (watchdog/MA polls), source names, ext-info alone: no effect. So the poll now
+  paces frames (`POLL_FRAME_GAP`), skips zones/units silent > `POLL_SILENT_AFTER` (90 s, counted
+  from the later of last reply / connect) except every `POLL_SILENT_EVERY` (10) cycles, and
+  `async_poll_extended_info` dedupes per unit (`POLL_DEDUPE`). Dropouts ~4 s after an MA track
+  change are a separate, stream-side effect.
 - **Reconfigure flow**: `config_flow.async_step_reconfigure` lets the user edit host/port on an
   existing entry (Settings → the entry → Reconfigure) without losing discovered zones/sources —
   needed because the ICS-bridge amp IP changes on reboot ([[axium-amp-network-setup]]). It

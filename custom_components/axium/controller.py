@@ -103,6 +103,12 @@ _LOGGER = logging.getLogger(__name__)
 
 _RECONNECT_DELAY = 5.0
 _MAX_RECONNECT_DELAY = 60.0
+# Periodic poll (async_poll_zones / async_poll_extended_info).
+POLL_INTERVAL = 30.0  # seconds between polls (scheduled in __init__)
+POLL_FRAME_GAP = 0.03  # pause between poll frames; a back-to-back burst stalls the amp
+POLL_SILENT_AFTER = 90.0  # no reply this long = the zone/unit's amp is offline
+POLL_SILENT_EVERY = 10  # ask a silent zone/unit only every Nth poll (~5 min)
+POLL_DEDUPE = 10.0  # one extended-info request per unit per poll
 _CONNECT_TIMEOUT = 10.0
 
 
@@ -320,6 +326,14 @@ class AxiumController:
         # actually outputs audio, so this is ground truth for "the amp is
         # playing" — unlike MA's own state or the DLNA renderer's.
         self._media_progress: dict[int, tuple[int, float]] = {}
+        # Monotonic time of each zone's / unit's last reply, so the periodic
+        # poll can leave an amp that doesn't answer (an offline expansion) out
+        # of most cycles — see async_poll_zones.
+        self._zone_heard: dict[int, float] = {}
+        self._unit_heard: dict[int, float] = {}
+        self._unit_polled: dict[int, float] = {}
+        self._poll_cycle = 0
+        self._connected_at = time.monotonic()
         # Media-player source bytes the amp actually reports (it answers a media
         # status request for a real internal player, e.g. 0x12; not for absent
         # ones like AirPlay 0x10). Exposed as selectable sources.
@@ -535,6 +549,7 @@ class AxiumController:
 
             _LOGGER.info("Connected to Axium amplifier at %s:%s", self._host, self._port)
             delay = _RECONNECT_DELAY
+            self._connected_at = time.monotonic()
             self._connected.set()
             self._links = []
             self._notify_all()
@@ -584,6 +599,8 @@ class AxiumController:
         data = frame[2:]
         state = self.zone_state(zone)
         changed = False
+        if data and command in (CMD_POWER, CMD_MUTE, CMD_VOLUME, CMD_SOURCE):
+            self._zone_heard[zone] = time.monotonic()
 
         if command == CMD_POWER and data:
             value = data[0]
@@ -682,6 +699,7 @@ class AxiumController:
             return
         elif command == RESP_EXTENDED_DEVICE_INFO and len(data) >= 9:
             uid = data[2] << 8 | data[3]  # 16-bit unit id (low half of the 32-bit)
+            self._unit_heard[uid] = time.monotonic()
             unit = self._units.get(uid)
             if unit is None:
                 unit = UnitInfo(unit_id=uid)
@@ -1406,9 +1424,57 @@ class AxiumController:
         """
         if not self.available:
             return
+        # Gently: verified on the AX-800-X (2026-12-07) that the old poll — every
+        # zone's 4 reads + the stack's extended-info requests written back to back,
+        # half of them relayed to an OFFLINE expansion amp — made the amp's Media
+        # Player drop out for 3-10 s on ~1 in 8 polls (heard as random pauses).
+        # Pacing the frames, or leaving the silent amp out, each removed it. So:
+        # both. A zone that hasn't answered for POLL_SILENT_AFTER is asked only
+        # every POLL_SILENT_EVERY-th cycle, so a returning amp is still noticed.
+        self._poll_cycle += 1
+        full = self._poll_cycle % POLL_SILENT_EVERY == 0
+        now = time.monotonic()
         for zone in list(self._zone_entity_ids):
-            await self.async_request_zone_state(zone)
+            if not full and self._is_silent(self._zone_heard.get(zone), now):
+                continue
+            for command in (CMD_POWER, CMD_MUTE, CMD_VOLUME, CMD_SOURCE):
+                if not self.available:
+                    return
+                await self.async_send(command, zone)
+                await asyncio.sleep(POLL_FRAME_GAP)
         await self._request_source_names()
+
+    def _is_silent(self, heard: float | None, now: float) -> bool:
+        """True when a zone/unit hasn't answered for POLL_SILENT_AFTER seconds.
+
+        Counted from the later of its last reply and the (re)connect, so
+        everything is asked normally right after a connect.
+        """
+        last = max(heard or self._connected_at, self._connected_at)
+        return now - last > POLL_SILENT_AFTER
+
+    async def async_poll_extended_info(self, unit_id: int | None = None) -> None:
+        """Periodic diagnostics read for a unit (the temperature sensors' poll).
+
+        One request per unit per cycle (each amp has a temperature AND a peak
+        sensor polling it), and a unit that stopped answering (an offline
+        expansion) only every POLL_SILENT_EVERY cycles — see async_poll_zones.
+        """
+        uid = unit_id if unit_id is not None else self._primary_unit_id
+        if uid is None:
+            await self.async_request_extended_info(unit_id)
+            return
+        now = time.monotonic()
+        last_ask = self._unit_polled.get(uid, float("-inf"))
+        if now - last_ask < POLL_DEDUPE:
+            return
+        if (
+            self._is_silent(self._unit_heard.get(uid), now)
+            and now - last_ask < POLL_SILENT_EVERY * POLL_INTERVAL
+        ):
+            return
+        self._unit_polled[uid] = now
+        await self.async_request_extended_info(uid)
 
     async def async_media_control(
         self, source: int, control: int, *extra: int

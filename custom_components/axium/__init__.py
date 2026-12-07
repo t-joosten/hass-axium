@@ -42,7 +42,7 @@ from .const import (
     UNIT_KEY,
     ZONE_KEY,
 )
-from .controller import AxiumController, AxiumDeviceInfo, UnitInfo
+from .controller import POLL_INTERVAL, AxiumController, AxiumDeviceInfo, UnitInfo
 from .helpers import (
     amp_zone_positions,
     get_alarms,
@@ -559,7 +559,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await controller.async_poll_zones()
 
     entry.async_on_unload(
-        async_track_time_interval(hass, _poll_zones, timedelta(seconds=30))
+        async_track_time_interval(hass, _poll_zones, timedelta(seconds=POLL_INTERVAL))
     )
     # Restart an amp's Music Assistant stream that died while MA still reports
     # "playing" (rooms on Media Player but silent) — see stream_watchdog.py.
