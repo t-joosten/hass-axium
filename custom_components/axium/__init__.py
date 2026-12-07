@@ -26,6 +26,7 @@ from .const import (
     CMD_POWER,
     CMD_VOLUME,
     CONF_ALARMS,
+    CONF_CONNECT_ZONES,
     CONF_PRESETS,
     CONF_QUICKPLAY,
     CONF_UNITS,
@@ -57,6 +58,7 @@ from .helpers import (
 from . import intent as axium_intent
 from .protocol import level_to_volume
 from .services import async_register_services
+from .connect_autostart import async_setup_connect_autostart
 from .stream_watchdog import async_setup_stream_watchdog
 
 _LOGGER = logging.getLogger(__name__)
@@ -564,6 +566,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Restart an amp's Music Assistant stream that died while MA still reports
     # "playing" (rooms on Media Player but silent) — see stream_watchdog.py.
     entry.async_on_unload(async_setup_stream_watchdog(hass, entry, controller))
+    # Turn the chosen rooms on when a Spotify Connect session starts playing.
+    entry.async_on_unload(async_setup_connect_autostart(hass, entry, controller))
 
     # Voice: (re)generate the per-language sentence files with the live zone/
     # source/preset names, and refresh them when a source is renamed on the amp.
@@ -751,7 +755,8 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     hass.data.setdefault(DATA_PREV_OPTIONS, {})[entry.entry_id] = cur
 
     # Alarm-field edits and Quick Play changes don't add/remove entities.
-    live_keys = (CONF_ALARMS, CONF_QUICKPLAY)
+    # The Spotify Connect rooms are read when a session starts: no reload needed.
+    live_keys = (CONF_ALARMS, CONF_QUICKPLAY, CONF_CONNECT_ZONES)
     same_alarm_set = _alarm_names(prev) == _alarm_names(cur)
     other_prev = {k: v for k, v in prev.items() if k not in live_keys}
     other_cur = {k: v for k, v in cur.items() if k not in live_keys}

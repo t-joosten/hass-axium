@@ -421,6 +421,20 @@ and, if the player is still silent on Spotify Connect ~3.5 s later, switch it ba
 **Music Assistant Queue** and play that. A paused but still-connected Spotify session
 just resumes.
 
+### Spotify Connect rooms
+
+Picking an amp (e.g. "Axium 1") in the Spotify app plays through that amp's Music
+Assistant player, but you only hear it in rooms that are on and set to the Media
+Player. Choose which rooms should switch on by themselves: **Settings → Devices &
+services → Axium → Configure → Spotify Connect rooms**.
+
+When someone starts playing on an amp through Spotify Connect and **none of that
+amp's rooms is listening yet**, the chosen rooms of that amp turn on and switch to the
+Media Player (at their power-on volume). A room you turn off during the session stays
+off. Pausing and resuming in Spotify, announcements and stream restarts don't switch
+rooms back on, because a room is already listening then. Leave the list empty to
+switch nothing on.
+
 ### Stream volume (phone / Music Assistant volume control)
 
 The amplifier **ignores the DLNA renderer volume**, so turning the volume up or

@@ -915,6 +915,14 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   `stream_is_stalled`: MA "playing" ≥ `STALL_SECONDS` (30, from the MA state's `last_changed`) and no progress
   within 30 s → counts as dead (same 2-check/cooldown rules). Guard `_stall_fixed`: after a stall-restart,
   no further stall-restart until progress is seen again (an amp that never pushes positions → at most one).
+- **Spotify Connect rooms (v0.0.147)**: option `CONF_CONNECT_ZONES` (zone entity_ids; options-flow
+  step `connect_zones`, `helpers.get_connect_zones`; a live key, so no reload). `connect_autostart.py`
+  listens to `state_changed` on `media_player.*`: `is_connect_start` = new `playing` on a live source
+  (`ma_live_source`) and the old state wasn't playing-live. If NONE of that amp's zones is listening
+  (power + `MEDIA_SOURCE_BYTES`) and not notifying, it `async_activate_zone`s the configured zones of
+  THAT amp (`_amp_ma_player_for_zone == player`) on `media_sources()[0]` (fallback 0x12) + reads
+  them back. The no-room-listening rule keeps pause/resume, announcement resume and watchdog
+  restarts from re-enabling rooms. Live box: Woonkamer configured (user request 2026-12-07).
 - **"MA doesn't start music" = stuck on an ENDED Spotify Connect source** (2026-12-07): after the
   phone's Connect session ends, MA keeps `active_source = spotify_connect://audio_source/<player>`;
   `media_play` then returns 200 and does NOTHING (idle for hours, nothing logged). `select_source`

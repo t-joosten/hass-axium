@@ -35,6 +35,7 @@
         "title": "Axium options",
         "menu_options": {
           "settings": "Advanced settings",
+          "connect_zones": "Spotify Connect rooms",
           "add_preset": "Add a zone preset",
           "remove_preset": "Remove zone presets",
           "add_alarm": "Add a wake-to-music alarm",
@@ -46,6 +47,13 @@
         "description": "Advanced settings add level/gain controls that can drive the amplifier hard. Enable only if you understand the risks:\n\n- **Source gain** (0–18 dB): can clip the analogue input on AX‑400/800 amplifiers (including the AX‑800DAV), which may stress the amplifier and speakers.\n- **Zone gain** (−12…+12 dB): boosts a zone's level; high values can be very loud.\n- **Power‑on volume**: sets how loud a zone starts — a high value is a loud surprise on power‑up.\n\nRaise these gradually and watch the Clipping sensor. Turning this off removes the controls again.",
         "data": {
           "advanced": "Enable advanced settings"
+        }
+      },
+      "connect_zones": {
+        "title": "Spotify Connect rooms",
+        "description": "Rooms that turn on (on the amp's Media Player) when someone starts playing on an amp through Spotify Connect and no room of that amp is listening yet. Each room only follows its own amp's player. Leave empty to turn nothing on.",
+        "data": {
+          "zones": "Rooms"
         }
       },
       "add_preset": {

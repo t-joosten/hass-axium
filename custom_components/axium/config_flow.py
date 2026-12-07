@@ -32,6 +32,7 @@ from .const import (
     CMD_SOURCE_NAME,
     CONF_ADVANCED,
     CONF_ALARMS,
+    CONF_CONNECT_ZONES,
     CONF_PRESETS,
     CONF_SOURCES,
     CONF_UNITS,
@@ -56,6 +57,7 @@ from .helpers import (
     default_sources,
     get_advanced,
     get_alarms,
+    get_connect_zones,
     get_presets,
     get_sources,
     get_zones,
@@ -312,6 +314,7 @@ class AxiumOptionsFlow(OptionsFlow):
             step_id="init",
             menu_options=[
                 "settings",
+                "connect_zones",
                 "add_preset",
                 "remove_preset",
                 "add_alarm",
@@ -335,6 +338,27 @@ class AxiumOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="settings", data_schema=schema)
+
+    async def async_step_connect_zones(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Rooms that turn on when a Spotify Connect session starts playing."""
+        if user_input is not None:
+            self._options[CONF_CONNECT_ZONES] = list(user_input.get("zones") or [])
+            return self.async_create_entry(data=self._options)
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "zones", default=get_connect_zones(self._config_entry)
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        integration=DOMAIN, domain="media_player", multiple=True
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="connect_zones", data_schema=schema)
 
     async def async_step_add_preset(
         self, user_input: dict[str, Any] | None = None

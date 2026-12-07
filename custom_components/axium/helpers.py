@@ -18,6 +18,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from .const import (
     CONF_ADVANCED,
     CONF_ALARMS,
+    CONF_CONNECT_ZONES,
     CONF_PRESETS,
     CONF_QUICKPLAY,
     CONF_SOURCES,
@@ -315,6 +316,14 @@ def get_presets(entry: ConfigEntry) -> list[dict[str, Any]]:
             continue
         presets.append({"name": name, "zones": [str(z) for z in zones]})
     return presets
+
+
+def get_connect_zones(entry: ConfigEntry) -> list[str]:
+    """Zone media_player entity_ids turned on when Spotify Connect starts."""
+    raw = entry.options.get(CONF_CONNECT_ZONES, [])
+    if not isinstance(raw, list):
+        return []
+    return [str(z) for z in raw if isinstance(z, str) and z]
 
 
 def get_quickplay(entry: ConfigEntry) -> list[dict[str, Any]]:

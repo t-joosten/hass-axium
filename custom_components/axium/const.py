@@ -35,6 +35,7 @@ CONF_ADVANCED: Final = "advanced"  # expose risky level/gain controls
 CONF_PRESETS: Final = "presets"  # named zone sets a source card can activate
 CONF_ALARMS: Final = "alarms"  # scheduled wake-to-music alarms
 CONF_QUICKPLAY: Final = "quickplay"  # saved Music Assistant favourites (Quick Play card)
+CONF_CONNECT_ZONES: Final = "connect_zones"  # rooms turned on when Spotify Connect starts
 
 # Runtime shared state (hass.data keys) and dispatcher signals (append entry id)
 DATA_ALARMS_ENABLED: Final = f"{DOMAIN}_alarms_enabled"  # {entry_id: bool}
