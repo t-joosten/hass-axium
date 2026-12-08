@@ -153,7 +153,9 @@ class ConnectGuard:
 
     def start(self) -> None:
         """Run in the background; only where a Supervisor is available."""
-        if not os.environ.get("SUPERVISOR") or not os.environ.get("SUPERVISOR_TOKEN"):
+        if "hassio" not in self.hass.config.components and not os.environ.get(
+            "SUPERVISOR"
+        ):
             _LOGGER.debug("No Supervisor: Spotify Connect guard disabled")
             return
         self._task = self.hass.async_create_background_task(
@@ -167,15 +169,32 @@ class ConnectGuard:
             self._task.cancel()
             self._task = None
 
-    def _supervisor(self) -> tuple[str, dict[str, str]]:
+    def _supervisor(self) -> tuple[aiohttp.ClientSession, str, dict[str, str]]:
+        """Session, base URL and headers to reach the Supervisor API.
+
+        Home Assistant's own transport first: since ~2026-11 Core talks to the
+        Supervisor over a Unix socket, and a call with ``SUPERVISOR_TOKEN``
+        over TCP raises the "Deprecated use of the Supervisor API token"
+        repair (stops working in 2027.6). Older Core without that transport:
+        the token is the only way there (and raises no repair).
+        """
+        try:
+            from homeassistant.components.hassio.handler import (  # noqa: PLC0415
+                get_supervisor_connection,
+            )
+        except ImportError:
+            get_supervisor_connection = None
+        if get_supervisor_connection is not None:
+            conn = get_supervisor_connection(self.hass)
+            headers = {**conn.auth_headers, "X-Hass-Source": "custom_components.axium"}
+            return conn.session, str(conn.base_url).rstrip("/"), headers
         base = f"http://{os.environ['SUPERVISOR']}"
-        headers = {"Authorization": f"Bearer {os.environ['SUPERVISOR_TOKEN']}"}
-        return base, headers
+        headers = {"Authorization": f"Bearer {os.environ.get('SUPERVISOR_TOKEN', '')}"}
+        return async_get_clientsession(self.hass), base, headers
 
     async def _addon_slug(self) -> str | None:
         """The running Music Assistant add-on (stable or beta)."""
-        base, headers = self._supervisor()
-        session = async_get_clientsession(self.hass)
+        session, base, headers = self._supervisor()
         async with session.get(f"{base}/addons", headers=headers) as resp:
             resp.raise_for_status()
             body = await resp.json()
@@ -205,8 +224,7 @@ class ConnectGuard:
             await asyncio.sleep(delay)
 
     async def _follow(self, slug: str) -> None:
-        base, headers = self._supervisor()
-        session = async_get_clientsession(self.hass)
+        session, base, headers = self._supervisor()
         async with session.get(
             f"{base}/addons/{slug}/logs/follow",
             headers=headers,

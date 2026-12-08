@@ -1,7 +1,7 @@
 {
   "domain": "axium",
   "name": "Axium Amplifier",
-  "after_dependencies": ["frontend", "lovelace", "conversation", "assist_pipeline"],
+  "after_dependencies": ["frontend", "lovelace", "conversation", "assist_pipeline", "hassio"],
   "codeowners": ["@t-joosten"],
   "config_flow": true,
   "dependencies": ["http"],
@@ -10,5 +10,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/t-joosten/hass-axium/issues",
   "requirements": [],
-  "version": "0.0.150"
+  "version": "0.0.151"
 }

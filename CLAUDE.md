@@ -614,7 +614,11 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   to DEBUG via MA WS `config/providers/save` {provider_domain/instance_id "spotify_connect", values}
   (left on DEBUG on the live box 2026-12-08).
   **Automated (v0.0.149): `connect_guard.py`** follows the MA add-on log via the Supervisor
-  (`$SUPERVISOR`/`$SUPERVISOR_TOKEN`, `/addons` → slug `*music_assistant(_beta)`, then
+  (**through HA's own transport, `hassio.handler.get_supervisor_connection(hass)`** — session/base_url/
+  auth_headers; since ~2026-11 Core reaches the Supervisor over a Unix socket and a raw
+  `$SUPERVISOR_TOKEN` call over TCP raises the repair "Deprecated use of the Supervisor API token"
+  (breaks in 2027.6) — v0.0.149/150 did that; v0.0.151 uses the connection, token only as a fallback
+  for older Core; `hassio` is in `after_dependencies`. `/addons` → slug `*music_assistant(_beta)`, then
   `/addons/<slug>/logs/follow` — it first replays ~100 lines, so lines older than 60 s are skipped;
   needs `ClientTimeout(total=None)`). `StuckDetector`: 3 consecutive engine `playing … [pos / dur]`
   reports (10 s apart, DEBUG only) with the same uri+pos, volume reports ignored, any other report
