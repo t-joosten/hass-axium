@@ -622,7 +622,10 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   Reload = HA's own MA client (`music_assistant` entry `runtime_data.mass.send_command(
   "config/providers/reload", instance_id=…)`), cooldown 300 s, fires `axium_spotify_connect_restarted`.
   Manual: `axium.restart_spotify_connect`. Tested offline on the 2026-12-08 log (hit 20 s into the stall,
-  none on the healthy session).
+  none on the healthy session). **Live (v0.0.150):** the follow works — with
+  `logger.set_level custom_components.axium.connect_guard: debug` + an entry reload the core log shows
+  "following the d5369777_music_assistant add-on log". **NOT yet verified:** that HA's MA connection
+  may run `config/providers/reload` (token scope) — test with the action while nothing plays.
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,
