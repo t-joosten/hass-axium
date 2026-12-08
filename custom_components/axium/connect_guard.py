@@ -215,6 +215,7 @@ class ConnectGuard:
             timeout=aiohttp.ClientTimeout(total=None, sock_read=None),
         ) as resp:
             resp.raise_for_status()
+            _LOGGER.debug("Spotify Connect guard: following the %s add-on log", slug)
             buffer = b""
             async for chunk in resp.content.iter_any():
                 buffer += chunk
