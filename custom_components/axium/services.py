@@ -62,6 +62,7 @@ SERVICE_SET_ALARM = "set_alarm"
 SERVICE_REMOVE_ALARM = "remove_alarm"
 SERVICE_SET_QUICKPLAY = "set_quickplay"
 SERVICE_PLAY_NOTIFICATION = "play_notification"
+SERVICE_RESTART_SPOTIFY_CONNECT = "restart_spotify_connect"
 
 _SET_ALARM_SCHEMA = vol.Schema(
     {
@@ -841,10 +842,29 @@ async def _async_play_notification(hass: HomeAssistant, call: ServiceCall) -> No
             notifying[entry.entry_id] = False
 
 
+async def _async_restart_spotify_connect(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Reload Music Assistant's Spotify Connect plugin (see connect_guard.py)."""
+    from .connect_guard import async_reload_spotify_connect
+
+    try:
+        await async_reload_spotify_connect(hass)
+    except HomeAssistantError:
+        raise
+    except Exception as err:
+        raise HomeAssistantError(
+            f"Reloading the Spotify Connect plugin failed: {err}"
+        ) from err
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the alarm services once."""
     if hass.services.has_service(DOMAIN, SERVICE_SET_ALARM):
         return
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RESTART_SPOTIFY_CONNECT,
+        partial(_async_restart_spotify_connect, hass),
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_SET_ALARM,

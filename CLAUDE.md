@@ -613,6 +613,16 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   Not detectable from HA (MA shows nothing but idle). Debugging Connect: set the plugin's `log_level`
   to DEBUG via MA WS `config/providers/save` {provider_domain/instance_id "spotify_connect", values}
   (left on DEBUG on the live box 2026-12-08).
+  **Automated (v0.0.149): `connect_guard.py`** follows the MA add-on log via the Supervisor
+  (`$SUPERVISOR`/`$SUPERVISOR_TOKEN`, `/addons` → slug `*music_assistant(_beta)`, then
+  `/addons/<slug>/logs/follow` — it first replays ~100 lines, so lines older than 60 s are skipped;
+  needs `ClientTimeout(total=None)`). `StuckDetector`: 3 consecutive engine `playing … [pos / dur]`
+  reports (10 s apart, DEBUG only) with the same uri+pos, volume reports ignored, any other report
+  resets. Skipped while MA's player IS playing that live source (that's the stream watchdog's case).
+  Reload = HA's own MA client (`music_assistant` entry `runtime_data.mass.send_command(
+  "config/providers/reload", instance_id=…)`), cooldown 300 s, fires `axium_spotify_connect_restarted`.
+  Manual: `axium.restart_spotify_connect`. Tested offline on the 2026-12-08 log (hit 20 s into the stall,
+  none on the healthy session).
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,

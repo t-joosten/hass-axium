@@ -284,3 +284,11 @@ play_notification:
           min: 0
           max: 300
           unit_of_measurement: s
+
+restart_spotify_connect:
+  name: Restart Spotify Connect
+  description: >-
+    Reload Music Assistant's Spotify Connect plugin (restarts its Spotify
+    engine). Use it when the Spotify app shows the music playing on an Axium
+    but nothing is heard; the integration also does this by itself when it sees
+    the engine stuck. Afterwards press play in the Spotify app again if needed.

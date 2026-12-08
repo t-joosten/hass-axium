@@ -435,6 +435,20 @@ off. Pausing and resuming in Spotify, announcements and stream restarts don't sw
 rooms back on, because a room is already listening then. Leave the list empty to
 switch nothing on.
 
+### Stuck Spotify Connect is restarted automatically
+
+Music Assistant's Spotify engine can get stuck: the Spotify app shows the song
+playing on the amp, but its position never moves and Music Assistant never starts
+the stream, so nothing is heard. The integration watches the Music Assistant
+add-on log for this and **reloads the Spotify Connect plugin** by itself (at most
+once per 5 minutes; it logs a warning and fires an `axium_spotify_connect_restarted`
+event). Press play in the Spotify app again if the music doesn't come back on its own.
+
+- Needs Home Assistant OS / Supervised with the Music Assistant **add-on**, and the
+  Spotify Connect plugin's **log level set to Debug** (Music Assistant → Settings →
+  Providers → Spotify Connect) — only then does the engine report its position.
+- **Restart Spotify Connect** (`axium.restart_spotify_connect`) does the same by hand.
+
 ### Stream volume (phone / Music Assistant volume control)
 
 The amplifier **ignores the DLNA renderer volume**, so turning the volume up or
