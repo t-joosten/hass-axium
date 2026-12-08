@@ -630,6 +630,7 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   `logger.set_level custom_components.axium.connect_guard: debug` + an entry reload the core log shows
   "following the d5369777_music_assistant add-on log". **NOT yet verified:** that HA's MA connection
   may run `config/providers/reload` (token scope) — test with the action while nothing plays.
+  **Not every Connect stop is the stuck engine:** the MA log line `[Spotify Connect/Axium 1] …: paused <uri> … [pos]` followed by `Received playback_changed event` / `Stopping player … after pause` = a PAUSE command from a Spotify controller (app, lock screen, watch, another device on the account); the session stays active. Seen 2026-12-08 16:35 after 2h40m of clean playback: no HA service call in the logbook, no watchdog/guard line — not Axium, nothing to fix; play in the app resumes. The guard correctly ignores it (a non-`playing` report resets its count).
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,
