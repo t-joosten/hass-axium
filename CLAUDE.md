@@ -601,11 +601,18 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   values does not revert it. Amp volume quantises to ~2.5 % steps (a 1 % set can read back unchanged).
   **Never "unknown" (v0.0.148):** it was `None` after every HA restart until a room joined the stream;
   MA read that as volume 0 and the Spotify Connect plugin (sync_spotify) pushed 0 % to the Soloist
-  session on SESSION_ACTIVE. 2026-12-07 19:03 and 2026-12-08 12:33 sessions went "active" but the
-  engine never reported "playing" (no "Starting Spotify Connect playback"), both with MA volume 0 —
-  suspected, not proven, cause. Now a `RestoreNumber` (last level survives restarts) with a fallback
-  to the loudest known volume of the amp's rooms. Debugging Connect: set the plugin's `log_level` to
-  DEBUG via MA WS `config/providers/save` {provider_domain/instance_id "spotify_connect", values}.
+  session on SESSION_ACTIVE. Now a `RestoreNumber` (last level survives restarts) with a fallback
+  to the loudest known volume of the amp's rooms. **The volume was NOT why Connect didn't play**
+  (disproved: a retry at 40 % stalled the same way).
+  **"Spotify Connect connects but never plays" = the Soloist engine is stuck (2026-12-07/08):** the
+  session goes "active", the daemon logs `playing <track> [0:59 / 3:01]` with a FROZEN position, never
+  sends a `playing` status, so MA never logs "Starting Spotify Connect playback" (MA player stays
+  idle; selecting the Connect source fails "not the active Spotify playback device" and the session
+  drops). Fix = reload the plugin: MA WS `config/providers/reload` {instance_id "spotify_connect"}
+  (takes >20 s; restarts the daemon + its audio sink) — the next play from the app worked at once.
+  Not detectable from HA (MA shows nothing but idle). Debugging Connect: set the plugin's `log_level`
+  to DEBUG via MA WS `config/providers/save` {provider_domain/instance_id "spotify_connect", values}
+  (left on DEBUG on the live box 2026-12-08).
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,
