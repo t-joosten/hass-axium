@@ -227,7 +227,7 @@ def _stream_volume_entities(
     ]
 
 
-class AxiumStreamVolume(NumberEntity):
+class AxiumStreamVolume(RestoreNumber):
     """An amp's stream volume — for Music Assistant's per-player volume control.
 
     The amp ignores the DLNA renderer volume that Music Assistant (and a phone
@@ -268,7 +268,11 @@ class AxiumStreamVolume(NumberEntity):
         )
 
     async def async_added_to_hass(self) -> None:
-        """Follow every zone of this amp."""
+        """Follow every zone of this amp; start from the level before a restart."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last is not None and last.native_value is not None:
+            self._level = round(last.native_value)
         for zone in self._zones:
             self.async_on_remove(
                 self._controller.register_listener(zone, self._handle_update)
@@ -297,6 +301,18 @@ class AxiumStreamVolume(NumberEntity):
         ]
         if levels:
             self._level = max(levels)
+        elif self._level is None:
+            # Never report "unknown": Music Assistant reads that as volume 0
+            # and, with the Spotify Connect plugin syncing volume, pushes 0 %
+            # to the Spotify session the moment it starts. Use the loudest level of
+            # the amp's rooms, on or off, until a room joins the stream.
+            known = [
+                round(self._controller.zone_state(z).volume * 100)
+                for z in self._zones
+                if self._controller.zone_state(z).volume is not None
+            ]
+            if known:
+                self._level = max(known)
 
     @callback
     def _handle_update(self) -> None:

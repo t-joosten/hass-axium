@@ -445,7 +445,11 @@ Connect** — doesn't change the sound by itself. Each amp therefore gets a
 - its value is the level of the **loudest zone** currently on that amp's Media
   Player stream;
 - setting it moves **every zone on the stream by the same amount** (each keeps
-  its offset to the others and stays under its own *Maximum volume*).
+  its offset to the others and stays under its own *Maximum volume*);
+- while no zone is on the stream it keeps its last level (also across a Home
+  Assistant restart), or shows the loudest of the amp's rooms — never
+  *unknown*, which Music Assistant would read as 0 % and push to the Spotify
+  app when a Spotify Connect session starts.
 
 Hook it up in Music Assistant once:
 

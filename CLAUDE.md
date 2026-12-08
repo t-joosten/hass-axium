@@ -599,6 +599,13 @@ amplifiers over Ethernet (TCP 17037), distributed via HACS. Repo:
   Spotify refused the audio key (code 1) for every track. NB `config/providers/get` still shows
   `backend: go_librespot`; the real engine is in `setup_data` (`get_setup_value`), so saving other plugin
   values does not revert it. Amp volume quantises to ~2.5 % steps (a 1 % set can read back unchanged).
+  **Never "unknown" (v0.0.148):** it was `None` after every HA restart until a room joined the stream;
+  MA read that as volume 0 and the Spotify Connect plugin (sync_spotify) pushed 0 % to the Soloist
+  session on SESSION_ACTIVE. 2026-12-07 19:03 and 2026-12-08 12:33 sessions went "active" but the
+  engine never reported "playing" (no "Starting Spotify Connect playback"), both with MA volume 0 —
+  suspected, not proven, cause. Now a `RestoreNumber` (last level survives restarts) with a fallback
+  to the loudest known volume of the amp's rooms. Debugging Connect: set the plugin's `log_level` to
+  DEBUG via MA WS `config/providers/save` {provider_domain/instance_id "spotify_connect", values}.
 - **Time-left is exposed as `device_class: timestamp` sensors** (automation-usable):
   `AxiumAlarmSensor` (per alarm, next fire via `helpers.next_alarm_fire`; recomputes on a
   minute tick + `SIGNAL_ALARM_UPDATE` from the switch) and `AxiumSleepSensor` (per zone,
